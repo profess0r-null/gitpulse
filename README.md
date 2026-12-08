@@ -18,6 +18,25 @@
 
 ---
 
+## UI Preview
+
+<p align="center">
+  <img src="docs/demo/01-overview-charts.png" alt="GitPulse — KPI Overview & Traffic Charts" width="100%" />
+</p>
+
+<details open>
+  <summary><strong>More Screenshots (Traffic Intelligence, Community &amp; All Repositories Table)</strong></summary>
+  <br />
+  <p align="center">
+    <img src="docs/demo/02-traffic-community.png" alt="GitPulse — Top Performers, Traffic Sources, Popular Pages, Stargazers & Activity" width="100%" />
+  </p>
+  <p align="center">
+    <img src="docs/demo/03-repositories-table.png" alt="GitPulse — Searchable & Sortable Repositories Table" width="100%" />
+  </p>
+</details>
+
+---
+
 ## Why GitPulse?
 
 GitHub only keeps repository traffic (views, unique visitors, clones, referrers, popular paths) for **14 days**, and makes you click into every single repository one by one to check stats.
