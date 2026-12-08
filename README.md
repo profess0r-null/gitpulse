@@ -43,7 +43,13 @@ GitHub only keeps repository traffic (views, unique visitors, clones, referrers,
 
 ## Quick Start (30 Seconds)
 
-### Option 1: Built-in PHP Server (Windows / macOS / Linux)
+GitPulse runs in **Hybrid Dual-Mode** — deploy it statically on **Vercel / GitHub Pages / Netlify** (100% client-side in your browser) **OR** run it locally with **PHP / XAMPP** (saves history to local JSON files on disk)!
+
+### Option 1: Static Hosting (Vercel / GitHub Pages / Netlify)
+Deploy this repo directly to **Vercel**, **Netlify**, or **GitHub Pages** — zero build step, zero server config!
+- Each visitor's token & history stays strictly inside **their own browser `localStorage`** and talks directly to `api.github.com`.
+
+### Option 2: Built-in PHP Server (Windows / macOS / Linux)
 ```bash
 git clone https://github.com/profess0r-null/gitpulse.git
 cd gitpulse
@@ -51,7 +57,7 @@ php -S localhost:8080
 ```
 Open **http://localhost:8080** in your browser.
 
-### Option 2: XAMPP / Laragon / MAMP
+### Option 3: XAMPP / Laragon / MAMP
 1. Download or clone this repository into `htdocs/gitpulse` (or `www/gitpulse`).
 2. Start Apache.
 3. Open **http://localhost/gitpulse/**.

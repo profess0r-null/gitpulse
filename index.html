@@ -350,7 +350,7 @@
         <div>
           <h1>
             <span id="ownerName">GitPulse</span>
-            <span class="local-pill"><i class="fa-solid fa-lock"></i> LOCALHOST ONLY</span>
+            <span class="local-pill" id="modeBadge"><i class="fa-solid fa-lock"></i> PRIVATE LOCAL</span>
           </h1>
           <div class="brand-sub" id="metaLine">Private Self-Hosted GitHub Analytics Dashboard</div>
         </div>
@@ -602,7 +602,7 @@
         <strong>Recommended (Full Analytics):</strong> Paste a GitHub Classic Personal Access Token with <code>repo</code> scope to unlock 14-day Views, Unique Visitors, Clones, Top Referrers, Popular Paths, Private Repos &amp; 5,000 req/hr.<br><br>
         1. Open <a href="https://github.com/settings/tokens/new?description=GitPulse+Local+Analytics&scopes=repo" target="_blank" rel="noopener">Generate GitHub Classic Token</a><br>
         2. Keep <strong>repo</strong> checked &rarr; click <strong>Generate token</strong> &rarr; paste below.<br>
-        <small>Stored strictly on your computer in <code>data/config.local.json</code> (gitignored &amp; localhost-only).</small>
+        <small id="storageNote">Stored strictly on your computer (never sent to any third-party server).</small>
       </div>
       <div class="form-field">
         <label for="tokenInput">GitHub Personal Access Token (ghp_...)</label>
@@ -717,6 +717,266 @@
       $('tokenModal').classList.add('open');
     });
 
+    let runtimeMode = null; // 'php' | 'browser'
+    const LS_CFG = 'gitpulse_cfg_v1';
+    const LS_CACHE = 'gitpulse_cache_v1';
+    const LS_HIST = 'gitpulse_history_v1';
+
+    async function detectMode() {
+      if (runtimeMode) return runtimeMode;
+      try {
+        const res = await fetch('api.php?action=status', { cache: 'no-store' });
+        const ct = (res.headers.get('content-type') || '').toLowerCase();
+        if (res.ok && ct.includes('application/json')) {
+          const j = await res.json();
+          if (j && j.ok === true) {
+            runtimeMode = 'php';
+            $('modeBadge').innerHTML = '<i class="fa-solid fa-lock"></i> LOCALHOST PHP';
+            $('storageNote').innerHTML = 'Stored strictly on your computer in <code>data/config.local.json</code> (gitignored &amp; localhost-only).';
+            return 'php';
+          }
+        }
+      } catch (_) {}
+      runtimeMode = 'browser';
+      $('modeBadge').innerHTML = '<i class="fa-solid fa-shield-halved"></i> BROWSER PRIVATE';
+      $('storageNote').innerHTML = 'Stored strictly in your browser <code>localStorage</code> &mdash; calls <code>api.github.com</code> directly, never touches any backend server.';
+      return 'browser';
+    }
+
+    async function ghBrowserFetch(url, token, accept = 'application/vnd.github+json') {
+      const headers = { 'Accept': accept };
+      if (token) headers['Authorization'] = 'Bearer ' + token;
+      const res = await fetch(url, { headers });
+      const data = await res.json().catch(() => null);
+      return {
+        status: res.status,
+        data,
+        limit: res.headers.get('x-ratelimit-limit'),
+        remaining: res.headers.get('x-ratelimit-remaining'),
+      };
+    }
+
+    async function browserSaveConfig(token, username) {
+      let cleanUser = (username || '').replace(/^@/, '').trim();
+      if (token) {
+        const chk = await ghBrowserFetch('https://api.github.com/user', token);
+        if (chk.status !== 200 || !chk.data || !chk.data.login) {
+          throw new Error((chk.data && chk.data.message) || `Invalid GitHub token (HTTP ${chk.status})`);
+        }
+        cleanUser = chk.data.login;
+      } else if (cleanUser && !/^[a-zA-Z0-9-]{1,39}$/.test(cleanUser)) {
+        throw new Error('Invalid GitHub username format.');
+      }
+      localStorage.setItem(LS_CFG, JSON.stringify({ token, username: cleanUser }));
+      localStorage.removeItem(LS_CACHE);
+      return { ok: true, has_token: !!token, username: cleanUser };
+    }
+
+    async function browserFetchAll(force) {
+      const cfg = JSON.parse(localStorage.getItem(LS_CFG) || '{}');
+      const token = (cfg.token || '').trim();
+      const username = (cfg.username || '').trim();
+      if (!token && !username) return { ok: true, needs_setup: true, has_token: false };
+
+      if (!force) {
+        try {
+          const cached = JSON.parse(localStorage.getItem(LS_CACHE) || 'null');
+          if (cached && cached.fetched_ts && (Date.now() / 1000 - cached.fetched_ts) < 300) {
+            cached.from_cache = true;
+            return cached;
+          }
+        } catch (_) {}
+      }
+
+      const userRes = await ghBrowserFetch(token ? 'https://api.github.com/user' : `https://api.github.com/users/${encodeURIComponent(username)}`, token);
+      if (userRes.status !== 200 || !userRes.data) {
+        return { ok: false, has_token: !!token, error: (userRes.data && userRes.data.message) || `GitHub API error (HTTP ${userRes.status})` };
+      }
+      const user = userRes.data;
+      const login = user.login || username;
+
+      // Paginate owned repos
+      let rawRepos = [];
+      for (let p = 1; p <= 5; p++) {
+        const u = token
+          ? `https://api.github.com/user/repos?affiliation=owner&per_page=100&sort=updated&page=${p}`
+          : `https://api.github.com/users/${encodeURIComponent(login)}/repos?type=owner&per_page=100&sort=updated&page=${p}`;
+        const r = await ghBrowserFetch(u, token);
+        if (r.status !== 200 || !Array.isArray(r.data) || !r.data.length) break;
+        rawRepos = rawRepos.concat(r.data);
+        if (r.data.length < 100) break;
+      }
+
+      // Build batched parallel requests
+      const tasks = [
+        ['global::followers', token ? 'https://api.github.com/user/followers?per_page=100' : `https://api.github.com/users/${encodeURIComponent(login)}/followers?per_page=100`],
+        ['global::events', `https://api.github.com/users/${encodeURIComponent(login)}/events?per_page=25`],
+      ];
+      if (token) tasks.push(['global::issues', 'https://api.github.com/issues?filter=all&state=open&per_page=30']);
+
+      rawRepos.forEach((r) => {
+        tasks.push([`rel::${r.name}`, `https://api.github.com/repos/${r.full_name}/releases?per_page=30`]);
+        if (r.stargazers_count > 0) tasks.push([`stars::${r.name}`, `https://api.github.com/repos/${r.full_name}/stargazers?per_page=30`, 'application/vnd.github.star+json']);
+        if (r.forks_count > 0) tasks.push([`forks::${r.name}`, `https://api.github.com/repos/${r.full_name}/forks?per_page=20&sort=newest`]);
+        if (token) {
+          tasks.push([`views::${r.name}`, `https://api.github.com/repos/${r.full_name}/traffic/views`]);
+          tasks.push([`clones::${r.name}`, `https://api.github.com/repos/${r.full_name}/traffic/clones`]);
+          tasks.push([`refs::${r.name}`, `https://api.github.com/repos/${r.full_name}/traffic/popular/referrers`]);
+          tasks.push([`paths::${r.name}`, `https://api.github.com/repos/${r.full_name}/traffic/popular/paths`]);
+        }
+      });
+
+      const multi = {};
+      for (let i = 0; i < tasks.length; i += 15) {
+        const batch = tasks.slice(i, i + 15);
+        const resList = await Promise.all(batch.map(([k, u, acc]) => ghBrowserFetch(u, token, acc).then((r) => [k, r.data]).catch(() => [k, null])));
+        resList.forEach(([k, d]) => { multi[k] = d; });
+      }
+
+      let hist = {};
+      try { hist = JSON.parse(localStorage.getItem(LS_HIST) || '{}'); } catch (_) {}
+      if (hist.owner && hist.owner.toLowerCase() !== login.toLowerCase()) hist = {};
+      hist.owner = login;
+      hist.daily = hist.daily || {};
+      const prevFollowers = Array.isArray(hist.followers_seen) ? hist.followers_seen : [];
+
+      const totals = { repos: rawRepos.length, public_repos: 0, private_repos: 0, stars: 0, forks: 0, watchers: 0, open_issues: 0, downloads: 0, views_14d: 0, uniques_14d: 0, clones_14d: 0, unique_cloners_14d: 0, total_size_kb: 0 };
+      const dailyViews = {}, dailyClones = {}, refMap = {}, langMap = {};
+      const pathsList = [], allStars = [], allForks = [], reposOut = [];
+
+      rawRepos.forEach((r) => {
+        const name = r.name;
+        const priv = !!r.private;
+        if (priv) totals.private_repos++; else totals.public_repos++;
+        const stars = r.stargazers_count || 0, forks = r.forks_count || 0, watchers = r.watchers_count || 0, issues = r.open_issues_count || 0, sizeKb = r.size || 0;
+        const lang = r.language || 'Other';
+        totals.stars += stars; totals.forks += forks; totals.watchers += watchers; totals.open_issues += issues; totals.total_size_kb += sizeKb;
+        if (lang !== 'Other') langMap[lang] = (langMap[lang] || 0) + 1;
+
+        let repoDl = 0;
+        const releases = [];
+        const relArr = Array.isArray(multi[`rel::${name}`]) ? multi[`rel::${name}`] : [];
+        relArr.forEach((rel) => {
+          let rdl = 0;
+          const assets = (rel.assets || []).map((a) => { rdl += (a.download_count || 0); return { name: a.name, downloads: a.download_count || 0, size: a.size || 0 }; });
+          repoDl += rdl;
+          releases.push({ tag: rel.tag_name || '', name: rel.name || rel.tag_name || '', published_at: rel.published_at || '', downloads: rdl, assets });
+        });
+        totals.downloads += repoDl;
+
+        const repoStars = [];
+        const stArr = Array.isArray(multi[`stars::${name}`]) ? multi[`stars::${name}`] : [];
+        stArr.forEach((st) => {
+          if (!st || !st.user) return;
+          const it = { login: st.user.login, avatar: st.user.avatar_url || '', html_url: st.user.html_url || '', repo: name, starred_at: st.starred_at || '' };
+          repoStars.push(it); allStars.push(it);
+        });
+
+        const fkArr = Array.isArray(multi[`forks::${name}`]) ? multi[`forks::${name}`] : [];
+        fkArr.forEach((fk) => {
+          if (!fk || !fk.owner) return;
+          allForks.push({ repo: name, owner: fk.owner.login, avatar: fk.owner.avatar_url || '', html_url: fk.html_url || '', created_at: fk.created_at || '', pushed_at: fk.pushed_at || '', stars: fk.stargazers_count || 0 });
+        });
+
+        const vObj = multi[`views::${name}`];
+        const views14 = (vObj && vObj.count) ? vObj.count : 0;
+        const uniques14 = (vObj && vObj.uniques) ? vObj.uniques : 0;
+        if (vObj && Array.isArray(vObj.views)) {
+          vObj.views.forEach((pt) => {
+            const d = (pt.timestamp || '').slice(0, 10);
+            if (!d) return;
+            if (!dailyViews[d]) dailyViews[d] = { count: 0, uniques: 0 };
+            dailyViews[d].count += pt.count || 0;
+            dailyViews[d].uniques += pt.uniques || 0;
+          });
+        }
+        totals.views_14d += views14; totals.uniques_14d += uniques14;
+
+        const cObj = multi[`clones::${name}`];
+        const clones14 = (cObj && cObj.count) ? cObj.count : 0;
+        const uniqueCloners14 = (cObj && cObj.uniques) ? cObj.uniques : 0;
+        if (cObj && Array.isArray(cObj.clones)) {
+          cObj.clones.forEach((pt) => {
+            const d = (pt.timestamp || '').slice(0, 10);
+            if (!d) return;
+            if (!dailyClones[d]) dailyClones[d] = { count: 0, uniques: 0 };
+            dailyClones[d].count += pt.count || 0;
+            dailyClones[d].uniques += pt.uniques || 0;
+          });
+        }
+        totals.clones_14d += clones14; totals.unique_cloners_14d += uniqueCloners14;
+
+        const repoRefs = [];
+        const rfArr = Array.isArray(multi[`refs::${name}`]) ? multi[`refs::${name}`] : [];
+        rfArr.forEach((rf) => {
+          if (!rf || !rf.referrer) return;
+          repoRefs.push({ referrer: rf.referrer, count: rf.count || 0, uniques: rf.uniques || 0 });
+          if (!refMap[rf.referrer]) refMap[rf.referrer] = { referrer: rf.referrer, count: 0, uniques: 0 };
+          refMap[rf.referrer].count += rf.count || 0;
+          refMap[rf.referrer].uniques += rf.uniques || 0;
+        });
+
+        const repoPaths = [];
+        const pArr = Array.isArray(multi[`paths::${name}`]) ? multi[`paths::${name}`] : [];
+        pArr.forEach((pp) => {
+          if (!pp || !pp.path) return;
+          const entry = { repo: name, path: pp.path, title: pp.title || pp.path, count: pp.count || 0, uniques: pp.uniques || 0 };
+          repoPaths.push(entry); pathsList.push(entry);
+        });
+
+        reposOut.push({
+          name, full_name: r.full_name, html_url: r.html_url, description: r.description || '', private: priv, fork: !!r.fork,
+          language: lang, stars, forks, watchers, open_issues: issues, size_kb: sizeKb, pushed_at: r.pushed_at || '', updated_at: r.updated_at || '',
+          downloads: repoDl, releases_count: releases.length, releases, views_14d: views14, uniques_14d: uniques14,
+          clones_14d: clones14, unique_cloners_14d: uniqueCloners14, referrers: repoRefs, popular_paths: repoPaths, stargazers: repoStars,
+        });
+      });
+
+      const flArr = Array.isArray(multi['global::followers']) ? multi['global::followers'] : [];
+      const curFl = flArr.map((f) => f.login).filter(Boolean);
+      const followersOut = flArr.map((f) => ({ login: f.login, avatar: f.avatar_url || '', html_url: f.html_url || '', is_new: prevFollowers.length > 0 && !prevFollowers.includes(f.login) }));
+      const unfollowed = prevFollowers.length ? prevFollowers.filter((u) => !curFl.includes(u)) : [];
+
+      const issArr = Array.isArray(multi['global::issues']) ? multi['global::issues'] : [];
+      const openIssuesOut = issArr.map((it) => ({ title: it.title, number: it.number, is_pr: !!it.pull_request, repo: (it.repository && it.repository.name) || '', user: (it.user && it.user.login) || '', html_url: it.html_url, created_at: it.created_at }));
+
+      const evArr = Array.isArray(multi['global::events']) ? multi['global::events'].slice(0, 15) : [];
+      const eventsOut = evArr.map((ev) => {
+        let sum = (ev.type || '').replace('Event', '');
+        if (ev.type === 'PushEvent') { const n = (ev.payload && ev.payload.commits ? ev.payload.commits.length : 0); sum = n ? `Pushed ${n} commit${n === 1 ? '' : 's'}` : 'Pushed code'; }
+        else if (ev.type === 'ReleaseEvent') sum = `Published release ${(ev.payload && ev.payload.release && ev.payload.release.tag_name) || ''}`;
+        return { type: ev.type, summary: sum, repo: (ev.repo && ev.repo.name) || '', created_at: ev.created_at || '' };
+      });
+
+      const allDays = [...new Set([...Object.keys(dailyViews), ...Object.keys(dailyClones)])].sort();
+      const timeline = allDays.map((d) => ({
+        date: d, views: (dailyViews[d] && dailyViews[d].count) || 0, unique_views: (dailyViews[d] && dailyViews[d].uniques) || 0,
+        clones: (dailyClones[d] && dailyClones[d].count) || 0, unique_clones: (dailyClones[d] && dailyClones[d].uniques) || 0,
+      }));
+
+      const today = new Date().toISOString().slice(0, 10);
+      hist.daily[today] = { stars: totals.stars, downloads: totals.downloads, views_14d: totals.views_14d, clones_14d: totals.clones_14d, followers: user.followers || 0, repos: totals.repos };
+      if (curFl.length) hist.followers_seen = curFl;
+      try { localStorage.setItem(LS_HIST, JSON.stringify(hist)); } catch (_) {}
+
+      const historySeries = Object.keys(hist.daily).sort().map((d) => ({ date: d, ...hist.daily[d] }));
+      const payload = {
+        ok: true, needs_setup: false, has_token: !!token, from_cache: false,
+        fetched_ts: Math.floor(Date.now() / 1000), fetched_at: new Date().toISOString(),
+        rate_limit: { limit: userRes.limit ? Number(userRes.limit) : null, remaining: userRes.remaining ? Number(userRes.remaining) : null },
+        profile: { login, name: user.name || login, avatar_url: user.avatar_url || '', html_url: user.html_url || '', followers: user.followers || 0, following: user.following || 0, public_repos: user.public_repos || totals.public_repos },
+        totals, timeline, history_series: historySeries, history_days: historySeries.length,
+        referrers: Object.values(refMap).sort((a, b) => b.count - a.count).slice(0, 12),
+        popular_paths: pathsList.sort((a, b) => b.count - a.count).slice(0, 15),
+        languages: Object.fromEntries(Object.entries(langMap).sort((a, b) => b[1] - a[1])),
+        stargazers: allStars.sort((a, b) => (b.starred_at || '').localeCompare(a.starred_at || '')).slice(0, 30),
+        forks_list: allForks.sort((a, b) => (b.created_at || '').localeCompare(a.created_at || '')),
+        followers_list: followersOut, unfollowed, open_issues_list: openIssuesOut, events: eventsOut, repos: reposOut,
+      };
+      try { localStorage.setItem(LS_CACHE, JSON.stringify(payload)); } catch (_) {}
+      return payload;
+    }
+
     $('saveTokenBtn').addEventListener('click', async () => {
       const token = $('tokenInput').value.trim();
       const username = $('userInput').value.trim();
@@ -728,13 +988,18 @@
       $('tokenMsg').style.color = 'var(--muted)';
       $('tokenMsg').textContent = 'Connecting to GitHub...';
       try {
-        const res = await fetch('api.php?action=save_token', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ token, username }),
-        });
-        const data = await res.json();
-        if (!res.ok || !data.ok) throw new Error(data.error || 'Failed to save configuration');
+        const mode = await detectMode();
+        if (mode === 'php') {
+          const res = await fetch('api.php?action=save_token', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token, username }),
+          });
+          const data = await res.json();
+          if (!res.ok || !data.ok) throw new Error(data.error || 'Failed to save configuration');
+        } else {
+          await browserSaveConfig(token, username);
+        }
         $('tokenInput').value = '';
         $('tokenModal').classList.remove('open');
         loadDashboard(true);
@@ -745,11 +1010,17 @@
     });
 
     $('clearTokenBtn').addEventListener('click', async () => {
-      await fetch('api.php?action=save_token', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token: '', username: '' }),
-      });
+      const mode = await detectMode();
+      if (mode === 'php') {
+        await fetch('api.php?action=save_token', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: '', username: '' }),
+        });
+      } else {
+        localStorage.removeItem(LS_CFG);
+        localStorage.removeItem(LS_CACHE);
+      }
       $('tokenInput').value = '';
       $('userInput').value = '';
       $('tokenModal').classList.remove('open');
@@ -818,8 +1089,17 @@
       btn.disabled = true;
       btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Syncing...';
       try {
-        const res = await fetch('api.php?action=stats' + (force ? '&force=1' : ''));
-        const data = await res.json();
+        const mode = await detectMode();
+        let data;
+        let okHttp = true;
+        if (mode === 'php') {
+          const res = await fetch('api.php?action=stats' + (force ? '&force=1' : ''));
+          okHttp = res.ok;
+          data = await res.json();
+        } else {
+          data = await browserFetchAll(force);
+          okHttp = !!data.ok;
+        }
 
         if (data && data.needs_setup) {
           appData = null;
@@ -834,7 +1114,7 @@
         $('onboardingBox').style.display = 'none';
         $('dashboardMain').style.display = 'block';
 
-        if (!res.ok || !data.ok) {
+        if (!okHttp || !data.ok) {
           showNotice(
             `<div><strong>GitHub API Blocked / Rate Limited:</strong> ${esc(data.error || 'Request failed')}. Add your free local GitHub Token to unlock 5,000 req/hr, Traffic Views, Clones &amp; Private Repos.</div>
              <button class="btn btn-primary" onclick="document.getElementById('tokenModal').classList.add('open')"><i class="fa-solid fa-key"></i> Add Token Now</button>`,
