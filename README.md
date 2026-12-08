@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/banner.jpg" width="100%" alt="GitPulse — Private GitHub Analytics Dashboard" />
+<img src="docs/banner.png" width="760" alt="GitPulse — Private GitHub Analytics Dashboard" />
 
 <h3>Private, Self-Hosted Localhost GitHub Analytics Dashboard</h3>
 <p>
