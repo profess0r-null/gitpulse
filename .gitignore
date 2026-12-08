@@ -1,0 +1,6 @@
+# Local private user config, GitHub token, cache & history (NEVER commit)
+data/*.local.json
+data/config.json
+*.log
+.DS_Store
+Thumbs.db

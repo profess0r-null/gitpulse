@@ -1,0 +1,1302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GitPulse — Private Localhost GitHub Analytics</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230f172a'/%3E%3Cpath d='M10 34h12l6-16 8 32 6-16h12' fill='none' stroke='%233b82f6' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg: #07090f;
+      --surface: #0f131d;
+      --surface-2: #151b29;
+      --border: rgba(148, 163, 184, 0.14);
+      --border-hover: rgba(96, 165, 250, 0.42);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --blue: #3b82f6;
+      --cyan: #38bdf8;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --purple: #a855f7;
+      --rose: #f43f5e;
+      --shadow: 0 18px 45px rgba(0, 0, 0, 0.45);
+    }
+
+    body.light {
+      --bg: #f4f6fb;
+      --surface: #ffffff;
+      --surface-2: #f8fafc;
+      --border: rgba(15, 23, 42, 0.1);
+      --border-hover: rgba(37, 99, 235, 0.4);
+      --text: #0f172a;
+      --muted: #64748b;
+      --shadow: 0 12px 30px rgba(15, 23, 42, 0.08);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scrollbar-width: thin; scrollbar-color: rgba(59,130,246,0.35) transparent; }
+    ::-webkit-scrollbar { width: 7px; height: 7px; }
+    ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.25); border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(59, 130, 246, 0.55); }
+
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      min-height: 100vh;
+      position: relative;
+    }
+
+    body::before {
+      content: '';
+      position: fixed;
+      top: -160px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(920px, 100vw);
+      height: 360px;
+      background: radial-gradient(ellipse at center, rgba(59, 130, 246, 0.14), transparent 70%);
+      pointer-events: none;
+      z-index: -1;
+    }
+
+    .wrap {
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: 24px clamp(16px, 3vw, 32px) 48px;
+    }
+
+    /* TOP BAR */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+      margin-bottom: 22px;
+      padding-bottom: 18px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand { display: flex; align-items: center; gap: 14px; }
+    .brand-avatar {
+      width: 44px; height: 44px; border-radius: 12px;
+      background: var(--surface-2); border: 1px solid var(--border); object-fit: cover;
+    }
+    .brand h1 {
+      font-size: 20px; font-weight: 800; letter-spacing: -0.02em;
+      display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    }
+    .local-pill {
+      font-family: 'JetBrains Mono', monospace; font-size: 10.5px; font-weight: 600;
+      padding: 3px 9px; border-radius: 999px;
+      background: rgba(34, 197, 94, 0.14); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.3);
+    }
+    .brand-sub { font-size: 13px; color: var(--muted); margin-top: 2px; }
+    .top-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+    .btn {
+      display: inline-flex; align-items: center; gap: 7px;
+      height: 38px; padding: 0 13px; border-radius: 10px;
+      border: 1px solid var(--border); background: var(--surface); color: var(--text);
+      font-family: inherit; font-size: 13px; font-weight: 600;
+      cursor: pointer; transition: all 0.18s ease; text-decoration: none;
+    }
+    .btn:hover { border-color: var(--border-hover); transform: translateY(-1px); }
+    .btn:disabled { opacity: 0.6; cursor: wait; transform: none; }
+    .btn-primary {
+      background: linear-gradient(135deg, #2563eb, #3b82f6);
+      border-color: rgba(96, 165, 250, 0.4); color: #fff;
+    }
+
+    /* ONBOARDING */
+    .onboarding {
+      max-width: 640px;
+      margin: 48px auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 32px;
+      box-shadow: var(--shadow);
+      text-align: center;
+    }
+    .onboarding-logo {
+      width: 58px; height: 58px; border-radius: 16px; margin: 0 auto 16px;
+      background: rgba(59, 130, 246, 0.14); border: 1px solid rgba(59, 130, 246, 0.3);
+      display: inline-flex; align-items: center; justify-content: center;
+      font-size: 26px; color: var(--blue);
+    }
+    .onboarding h2 { font-size: 24px; font-weight: 800; margin-bottom: 8px; }
+    .onboarding p { font-size: 14px; color: var(--muted); margin-bottom: 22px; line-height: 1.65; }
+    .onboarding-features {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;
+      margin-bottom: 24px; text-align: left;
+    }
+    .ob-feat {
+      padding: 12px; border-radius: 12px; background: var(--surface-2);
+      border: 1px solid var(--border); font-size: 12.5px; color: var(--muted);
+    }
+    .ob-feat strong { display: block; color: var(--text); margin-bottom: 3px; font-size: 13px; }
+
+    /* BANNER */
+    .notice {
+      display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+      padding: 14px 18px; border-radius: 14px; margin-bottom: 22px; font-size: 13.5px;
+      background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.32);
+    }
+    .notice.error { background: rgba(244, 63, 94, 0.1); border-color: rgba(244, 63, 94, 0.35); }
+    .notice strong { color: #fbbf24; }
+    .notice.error strong { color: #fb7185; }
+
+    /* KPI GRID */
+    .kpi-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 14px; margin-bottom: 20px; }
+    .kpi {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 15px;
+      padding: 16px 18px; display: flex; flex-direction: column; gap: 6px;
+      transition: border-color 0.2s ease, transform 0.2s ease;
+    }
+    .kpi:hover { border-color: var(--border-hover); transform: translateY(-2px); }
+    .kpi-head { display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+    .kpi-val { font-size: 27px; font-weight: 800; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; line-height: 1.15; }
+    .kpi-sub { font-size: 11.8px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+    /* CARDS & GRIDS */
+    .grid-2 { display: grid; grid-template-columns: 1.3fr 1fr; gap: 16px; margin-bottom: 20px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 20px; }
+
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 16px; padding: 20px; box-shadow: var(--shadow);
+      display: flex; flex-direction: column;
+    }
+    .card-head {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; flex-wrap: wrap; margin-bottom: 14px;
+    }
+    .card-head h2 { font-size: 15px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+    .card-head h2 i { color: var(--blue); }
+
+    .pill-tabs {
+      display: inline-flex; gap: 3px; padding: 3px; border-radius: 9px;
+      background: var(--surface-2); border: 1px solid var(--border);
+    }
+    .pill-tabs button {
+      border: 0; background: transparent; color: var(--muted);
+      font-family: inherit; font-size: 11.5px; font-weight: 600;
+      padding: 4px 9px; border-radius: 6px; cursor: pointer;
+    }
+    .pill-tabs button.active { background: var(--blue); color: #fff; }
+
+    .chart-box { position: relative; height: 250px; width: 100%; }
+    .chart-box-sm { position: relative; height: 225px; width: 100%; }
+
+    /* LEADERS */
+    .leader-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+    .leader {
+      padding: 13px 15px; border-radius: 12px;
+      background: var(--surface-2); border: 1px solid var(--border);
+      cursor: pointer; transition: border-color 0.2s ease, transform 0.2s ease;
+    }
+    .leader:hover { border-color: var(--border-hover); transform: translateY(-2px); }
+    .leader-kicker {
+      font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em;
+      color: var(--muted); display: flex; align-items: center; gap: 6px;
+    }
+    .leader-name { font-size: 15px; font-weight: 700; margin-top: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .leader-num { font-family: 'JetBrains Mono', monospace; font-size: 12.5px; font-weight: 600; margin-top: 3px; color: var(--cyan); }
+
+    /* SCROLLABLE LISTS */
+    .scroll-list { display: flex; flex-direction: column; gap: 8px; max-height: 270px; overflow-y: auto; padding-right: 2px; }
+    .list-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 9px 11px; border-radius: 10px;
+      background: var(--surface-2); border: 1px solid var(--border);
+      font-size: 12.8px; text-decoration: none; color: var(--text);
+      transition: border-color 0.16s ease;
+    }
+    a.list-row:hover { border-color: var(--border-hover); }
+    .row-left { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
+    .mini-av { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--border); flex-shrink: 0; }
+    .row-main { min-width: 0; flex: 1; }
+    .row-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .row-sub { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .row-right { font-family: 'JetBrains Mono', monospace; font-size: 11.8px; color: var(--muted); white-space: nowrap; text-align: right; }
+    .row-right strong { color: var(--text); }
+
+    /* BADGES */
+    .badge {
+      font-family: 'JetBrains Mono', monospace; font-size: 10.5px; font-weight: 600;
+      padding: 2px 7px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted);
+      white-space: nowrap;
+    }
+    .badge.priv { color: #fbbf24; border-color: rgba(245, 158, 11, 0.35); background: rgba(245, 158, 11, 0.1); }
+    .badge.pub { color: #60a5fa; border-color: rgba(59, 130, 246, 0.35); background: rgba(59, 130, 246, 0.1); }
+    .badge.new { color: #4ade80; border-color: rgba(34, 197, 94, 0.35); background: rgba(34, 197, 94, 0.14); }
+    .badge.warn { color: #fb7185; border-color: rgba(244, 63, 94, 0.35); background: rgba(244, 63, 94, 0.14); }
+
+    /* TABLE */
+    .table-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .search-input, .select-input {
+      height: 36px; padding: 0 11px; border-radius: 9px;
+      border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
+      font-family: inherit; font-size: 13px; outline: none;
+    }
+    .search-input { width: 210px; }
+    .search-input:focus, .select-input:focus { border-color: var(--blue); }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13.2px; }
+    th {
+      text-align: left; padding: 11px 10px; font-size: 11.5px; font-weight: 600;
+      text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted);
+      border-bottom: 1px solid var(--border); white-space: nowrap; cursor: pointer; user-select: none;
+    }
+    th:hover { color: var(--text); }
+    td { padding: 11px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+    tbody tr { cursor: pointer; transition: background 0.15s ease; }
+    tbody tr:hover { background: rgba(59, 130, 246, 0.07); }
+
+    .repo-cell { display: flex; flex-direction: column; gap: 3px; min-width: 200px; }
+    .repo-title { display: flex; align-items: center; gap: 7px; font-weight: 700; }
+    .repo-desc { font-size: 12px; color: var(--muted); max-width: 310px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .num { font-family: 'JetBrains Mono', monospace; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .sub-num { display: block; font-size: 11px; font-weight: 500; color: var(--muted); }
+
+    /* MODAL */
+    .modal-bg {
+      position: fixed; inset: 0; background: rgba(3, 6, 12, 0.78); backdrop-filter: blur(8px);
+      display: none; align-items: center; justify-content: center; padding: 20px; z-index: 1000;
+    }
+    .modal-bg.open { display: flex; }
+    .modal {
+      width: min(720px, 100%); max-height: 88vh; overflow-y: auto;
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 18px; padding: 24px; box-shadow: var(--shadow);
+    }
+    .modal-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--border);
+    }
+    .modal-close {
+      width: 34px; height: 34px; border-radius: 9px;
+      border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
+      cursor: pointer; font-size: 15px;
+    }
+    .form-field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; text-align: left; }
+    .form-field label { font-size: 13px; font-weight: 600; color: var(--muted); }
+    .form-field input {
+      height: 42px; padding: 0 14px; border-radius: 10px;
+      border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
+      font-family: 'JetBrains Mono', monospace; font-size: 13px; outline: none;
+    }
+    .form-field input:focus { border-color: var(--blue); }
+    .help-box {
+      padding: 13px 15px; border-radius: 12px; text-align: left;
+      background: rgba(59, 130, 246, 0.08); border: 1px solid rgba(59, 130, 246, 0.25);
+      font-size: 13px; color: var(--muted); margin-bottom: 16px; line-height: 1.65;
+    }
+    .help-box a { color: #60a5fa; font-weight: 600; }
+
+    .detail-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 18px; }
+    .detail-stat { padding: 12px; border-radius: 11px; background: var(--surface-2); border: 1px solid var(--border); text-align: center; }
+    .detail-stat strong { display: block; font-size: 20px; font-family: 'JetBrains Mono', monospace; }
+    .detail-stat span { font-size: 11.5px; color: var(--muted); }
+    .sec-h { font-size: 13px; font-weight: 700; margin: 16px 0 8px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+
+    .empty { text-align: center; padding: 26px 14px; color: var(--muted); font-size: 13px; }
+
+    /* FOOTER CREDIT */
+    .footer {
+      margin-top: 36px;
+      padding-top: 20px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .footer a { color: var(--text); text-decoration: none; font-weight: 600; }
+    .footer a:hover { color: var(--blue); }
+    .footer-links { display: flex; align-items: center; gap: 16px; }
+
+    @media (max-width: 1180px) {
+      .kpi-grid { grid-template-columns: repeat(3, 1fr); }
+      .grid-2, .grid-3 { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 680px) {
+      .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+      .leader-grid, .detail-stats, .onboarding-features { grid-template-columns: 1fr; }
+      .search-input { width: 100%; }
+      .footer { flex-direction: column; text-align: center; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="topbar">
+      <div class="brand">
+        <img id="avatarImg" class="brand-avatar"
+          src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f172a'/%3E%3Cpath d='M10 34h12l6-16 8 32 6-16h12' fill='none' stroke='%233b82f6' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"
+          alt="GitPulse">
+        <div>
+          <h1>
+            <span id="ownerName">GitPulse</span>
+            <span class="local-pill"><i class="fa-solid fa-lock"></i> LOCALHOST ONLY</span>
+          </h1>
+          <div class="brand-sub" id="metaLine">Private Self-Hosted GitHub Analytics Dashboard</div>
+        </div>
+      </div>
+
+      <div class="top-actions">
+        <button class="btn" id="themeBtn" title="Toggle Dark / Light"><i class="fa-regular fa-sun"></i></button>
+        <button class="btn" id="exportBtn" title="Export all repo stats to CSV"><i class="fa-solid fa-file-csv"></i> Export CSV</button>
+        <button class="btn" id="tokenBtn"><i class="fa-solid fa-key"></i> Account / Token</button>
+        <button class="btn btn-primary" id="refreshBtn"><i class="fa-solid fa-rotate"></i> Refresh Live</button>
+      </div>
+    </header>
+
+    <div id="noticeBox" class="notice" style="display:none;"></div>
+
+    <!-- FIRST-RUN ONBOARDING -->
+    <section id="onboardingBox" class="onboarding" style="display:none;">
+      <div class="onboarding-logo"><i class="fa-solid fa-wave-square"></i></div>
+      <h2>Welcome to GitPulse</h2>
+      <p>Track all your GitHub repositories in one private localhost dashboard — Views, Unique Visitors, Clones, Release Downloads, Referrers, Stargazers, Followers &amp; Permanent History.</p>
+      <div class="onboarding-features">
+        <div class="ob-feat"><strong><i class="fa-solid fa-shield-halved" style="color:var(--green)"></i> 100% Local</strong>Your GitHub token never leaves your PC.</div>
+        <div class="ob-feat"><strong><i class="fa-solid fa-clock-rotate-left" style="color:var(--blue)"></i> Beat 14d Limit</strong>Daily snapshots saved permanently in local JSON.</div>
+        <div class="ob-feat"><strong><i class="fa-solid fa-bolt" style="color:var(--amber)"></i> Zero Database</strong>Runs instantly on XAMPP or <code>php -S</code>.</div>
+      </div>
+      <button class="btn btn-primary" style="height:44px;padding:0 24px;font-size:14.5px;" onclick="document.getElementById('tokenModal').classList.add('open')">
+        <i class="fa-brands fa-github"></i> Connect GitHub Account
+      </button>
+    </section>
+
+    <!-- MAIN DASHBOARD -->
+    <main id="dashboardMain">
+      <!-- KPI CARDS -->
+      <section class="kpi-grid">
+        <div class="kpi">
+          <div class="kpi-head"><span>Total Stars</span><i class="fa-solid fa-star" style="color:var(--amber)"></i></div>
+          <div class="kpi-val" id="kStars">—</div>
+          <div class="kpi-sub" id="kForks">0 forks</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-head"><span>Release Downloads</span><i class="fa-solid fa-download" style="color:var(--green)"></i></div>
+          <div class="kpi-val" id="kDownloads">—</div>
+          <div class="kpi-sub">All release assets</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-head"><span>14-Day Views</span><i class="fa-solid fa-eye" style="color:var(--blue)"></i></div>
+          <div class="kpi-val" id="kViews">—</div>
+          <div class="kpi-sub" id="kUniques">0 unique visitors</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-head"><span>14-Day Clones</span><i class="fa-solid fa-code-branch" style="color:var(--cyan)"></i></div>
+          <div class="kpi-val" id="kClones">—</div>
+          <div class="kpi-sub" id="kUniqueCloners">0 unique cloners</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-head"><span>Repositories</span><i class="fa-solid fa-book-bookmark" style="color:var(--purple)"></i></div>
+          <div class="kpi-val" id="kRepos">—</div>
+          <div class="kpi-sub" id="kRepoSplit">0 public • 0 private</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-head"><span>Followers</span><i class="fa-solid fa-users" style="color:var(--rose)"></i></div>
+          <div class="kpi-val" id="kFollowers">—</div>
+          <div class="kpi-sub" id="kHistory">0 local snapshots</div>
+        </div>
+      </section>
+
+      <!-- CHARTS ROW 1 -->
+      <section class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <h2><i class="fa-solid fa-chart-line"></i> 14-Day Traffic Trend (Views &amp; Clones)</h2>
+            <span class="badge" id="trendBadge">Requires PAT</span>
+          </div>
+          <div class="chart-box"><canvas id="trendChart"></canvas></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2><i class="fa-solid fa-chart-bar"></i> Top Repositories</h2>
+            <div class="pill-tabs" id="barMetricTabs">
+              <button class="active" data-metric="views_14d">Views</button>
+              <button data-metric="downloads">Downloads</button>
+              <button data-metric="stars">Stars</button>
+              <button data-metric="clones_14d">Clones</button>
+            </div>
+          </div>
+          <div class="chart-box"><canvas id="topChart"></canvas></div>
+        </div>
+      </section>
+
+      <!-- CHARTS ROW 2 -->
+      <section class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <h2><i class="fa-solid fa-clock-rotate-left"></i> All-Time Local History Growth</h2>
+            <div class="pill-tabs" id="historyMetricTabs">
+              <button class="active" data-metric="stars">Stars</button>
+              <button data-metric="downloads">Downloads</button>
+              <button data-metric="views_14d">Views</button>
+              <button data-metric="followers">Followers</button>
+            </div>
+          </div>
+          <div class="chart-box-sm"><canvas id="historyChart"></canvas></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2><i class="fa-solid fa-code"></i> Language Breakdown</h2>
+            <span class="badge" id="diskBadge">0 MB total</span>
+          </div>
+          <div class="chart-box-sm"><canvas id="langChart"></canvas></div>
+        </div>
+      </section>
+
+      <!-- TRAFFIC INTELLIGENCE -->
+      <section class="grid-3">
+        <div class="card">
+          <div class="card-head">
+            <h2><i class="fa-solid fa-trophy"></i> Top Performers</h2>
+          </div>
+          <div class="leader-grid" id="leaderGrid">
+            <div class="empty">Loading...</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2><i class="fa-solid fa-globe"></i> Top Traffic Sources (14d)</h2>
+          </div>
+          <div class="scroll-list" id="refList">
+            <div class="empty">Add GitHub Token to see referrers.</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2><i class="fa-solid fa-fire"></i> Popular Pages &amp; Files (14d)</h2>
+          </div>
+          <div class="scroll-list" id="pathsList">
+            <div class="empty">Add GitHub Token to see popular paths.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- COMMUNITY & ACTIVITY -->
+      <section class="grid-3">
+        <div class="card">
+          <div class="card-head">
+            <h2><i class="fa-solid fa-star" style="color:var(--amber)"></i> Recent Stargazers</h2>
+            <span class="badge" id="starListBadge">0</span>
+          </div>
+          <div class="scroll-list" id="stargazersList">
+            <div class="empty">Loading stargazers...</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2><i class="fa-solid fa-users" style="color:var(--cyan)"></i> Followers &amp; Forks</h2>
+            <div class="pill-tabs" id="peopleTabs">
+              <button class="active" data-tab="followers">Followers</button>
+              <button data-tab="forks">Forks</button>
+            </div>
+          </div>
+          <div class="scroll-list" id="peopleList">
+            <div class="empty">Loading...</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2><i class="fa-solid fa-bolt" style="color:var(--purple)"></i> Activity &amp; Issues</h2>
+            <div class="pill-tabs" id="actTabs">
+              <button class="active" data-tab="events">Activity</button>
+              <button data-tab="issues">Issues/PRs</button>
+            </div>
+          </div>
+          <div class="scroll-list" id="actList">
+            <div class="empty">Loading...</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ALL REPOS TABLE -->
+      <section class="card">
+        <div class="card-head">
+          <h2><i class="fa-solid fa-table"></i> All Repositories (<span id="shownCount">0</span>)</h2>
+          <div class="table-tools">
+            <input type="text" id="searchInput" class="search-input" placeholder="Search repo or language...">
+            <select id="visFilter" class="select-input">
+              <option value="all">All Visibility</option>
+              <option value="public">Public Only</option>
+              <option value="private">Private Only</option>
+            </select>
+            <select id="sortSelect" class="select-input">
+              <option value="views_14d">Sort: Most Viewed (14d)</option>
+              <option value="downloads">Sort: Most Downloaded</option>
+              <option value="stars">Sort: Most Stars</option>
+              <option value="clones_14d">Sort: Most Cloned (14d)</option>
+              <option value="size_kb">Sort: Largest Size</option>
+              <option value="pushed_at">Sort: Recently Updated</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th data-sort="name">Repository</th>
+                <th data-sort="stars">Stars</th>
+                <th data-sort="downloads">Downloads</th>
+                <th data-sort="views_14d">Views (14d)</th>
+                <th data-sort="clones_14d">Clones (14d)</th>
+                <th data-sort="forks">Forks</th>
+                <th data-sort="size_kb">Size</th>
+                <th data-sort="pushed_at">Last Push</th>
+              </tr>
+            </thead>
+            <tbody id="repoTbody">
+              <tr><td colspan="8" class="empty">Fetching data from GitHub...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <!-- FOOTER CREDIT -->
+    <footer class="footer">
+      <div>
+        <strong>GitPulse</strong> &mdash; Open-Source Local GitHub Analytics &bull; Built by
+        <a href="https://www.profess0r-null.xyz/" target="_blank" rel="noopener">Sakibul Hasan Talukder (profess0r.null)</a>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/profess0r-null/gitpulse" target="_blank" rel="noopener"><i class="fa-brands fa-github"></i> GitHub</a>
+        <a href="https://www.profess0r-null.xyz/" target="_blank" rel="noopener"><i class="fa-solid fa-globe"></i> Portfolio</a>
+      </div>
+    </footer>
+  </div>
+
+  <!-- TOKEN / ACCOUNT MODAL -->
+  <div class="modal-bg" id="tokenModal">
+    <div class="modal">
+      <div class="modal-head">
+        <h3><i class="fa-solid fa-key" style="color:var(--blue)"></i> Connect Your GitHub Account</h3>
+        <button class="modal-close" data-close="tokenModal"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="help-box">
+        <strong>Recommended (Full Analytics):</strong> Paste a GitHub Classic Personal Access Token with <code>repo</code> scope to unlock 14-day Views, Unique Visitors, Clones, Top Referrers, Popular Paths, Private Repos &amp; 5,000 req/hr.<br><br>
+        1. Open <a href="https://github.com/settings/tokens/new?description=GitPulse+Local+Analytics&scopes=repo" target="_blank" rel="noopener">Generate GitHub Classic Token</a><br>
+        2. Keep <strong>repo</strong> checked &rarr; click <strong>Generate token</strong> &rarr; paste below.<br>
+        <small>Stored strictly on your computer in <code>data/config.local.json</code> (gitignored &amp; localhost-only).</small>
+      </div>
+      <div class="form-field">
+        <label for="tokenInput">GitHub Personal Access Token (ghp_...)</label>
+        <input type="password" id="tokenInput" placeholder="ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" autocomplete="off">
+      </div>
+      <div class="form-field">
+        <label for="userInput">Or GitHub Username (Public Mode only — no traffic views/clones)</label>
+        <input type="text" id="userInput" placeholder="e.g. octocat" autocomplete="off">
+      </div>
+      <div id="tokenMsg" style="font-size:13px;margin-bottom:12px;"></div>
+      <div style="display:flex;gap:10px;justify-content:flex-end;">
+        <button class="btn" id="clearTokenBtn" style="color:var(--rose)">Disconnect</button>
+        <button class="btn btn-primary" id="saveTokenBtn"><i class="fa-solid fa-check"></i> Save &amp; Sync</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- REPO DETAIL MODAL -->
+  <div class="modal-bg" id="repoModal">
+    <div class="modal">
+      <div class="modal-head">
+        <div>
+          <h3 id="dTitle">Repository</h3>
+          <div style="font-size:12.5px;color:var(--muted)" id="dSub"></div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <a id="dLink" class="btn" target="_blank" rel="noopener" style="height:34px;font-size:12.5px;"><i class="fa-brands fa-github"></i> Open</a>
+          <button class="modal-close" data-close="repoModal"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+      </div>
+      <div class="detail-stats" id="dStats"></div>
+      <div id="dBody"></div>
+    </div>
+  </div>
+
+  <script>
+    let appData = null;
+    let currentSort = 'views_14d';
+    let currentBarMetric = 'views_14d';
+    let currentHistoryMetric = 'stars';
+    let currentPeopleTab = 'followers';
+    let currentActTab = 'events';
+    let trendChart = null;
+    let topChart = null;
+    let historyChart = null;
+    let langChart = null;
+
+    const $ = (id) => document.getElementById(id);
+    const fmt = (n) => Number(n || 0).toLocaleString();
+    const fmtMb = (kb) => kb >= 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${kb} KB`;
+
+    function timeAgo(iso) {
+      if (!iso) return '—';
+      const diff = (Date.now() - new Date(iso).getTime()) / 1000;
+      if (diff < 60) return 'just now';
+      if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+      if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+      const days = Math.floor(diff / 86400);
+      if (days < 30) return `${days}d ago`;
+      return new Date(iso).toLocaleDateString();
+    }
+
+    function esc(s) {
+      return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    // Theme toggle
+    if (localStorage.getItem('gitpulse_theme') === 'light') {
+      document.body.classList.add('light');
+      $('themeBtn').innerHTML = '<i class="fa-regular fa-moon"></i>';
+    }
+    $('themeBtn').addEventListener('click', () => {
+      const isLight = document.body.classList.toggle('light');
+      localStorage.setItem('gitpulse_theme', isLight ? 'light' : 'dark');
+      $('themeBtn').innerHTML = isLight ? '<i class="fa-regular fa-moon"></i>' : '<i class="fa-regular fa-sun"></i>';
+      if (appData) { renderTrendChart(); renderTopChart(); renderHistoryChart(); renderLangChart(); }
+    });
+
+    // Export CSV
+    $('exportBtn').addEventListener('click', () => {
+      if (!appData || !appData.repos) return;
+      const headers = ['Name', 'Visibility', 'Language', 'Stars', 'Forks', 'Downloads', 'Views_14d', 'Uniques_14d', 'Clones_14d', 'Unique_Cloners_14d', 'Size_KB', 'Last_Push', 'URL'];
+      const rows = appData.repos.map((r) => [
+        r.name, r.private ? 'Private' : 'Public', r.language, r.stars, r.forks, r.downloads,
+        r.views_14d, r.uniques_14d, r.clones_14d, r.unique_cloners_14d, r.size_kb, r.pushed_at, r.html_url
+      ].map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','));
+      const csv = [headers.join(','), ...rows].join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `gitpulse-${appData.profile.login}-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+    });
+
+    // Modals
+    document.querySelectorAll('[data-close]').forEach((b) => {
+      b.addEventListener('click', () => $(b.dataset.close).classList.remove('open'));
+    });
+    document.querySelectorAll('.modal-bg').forEach((bg) => {
+      bg.addEventListener('click', (e) => { if (e.target === bg) bg.classList.remove('open'); });
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        document.querySelectorAll('.modal-bg.open').forEach((m) => m.classList.remove('open'));
+      }
+    });
+    $('tokenBtn').addEventListener('click', () => {
+      $('tokenMsg').textContent = '';
+      if (appData && appData.profile && appData.profile.login) {
+        $('userInput').value = appData.profile.login;
+      }
+      $('tokenModal').classList.add('open');
+    });
+
+    $('saveTokenBtn').addEventListener('click', async () => {
+      const token = $('tokenInput').value.trim();
+      const username = $('userInput').value.trim();
+      if (!token && !username) {
+        $('tokenMsg').style.color = 'var(--rose)';
+        $('tokenMsg').textContent = 'Enter either a GitHub Token or a GitHub Username.';
+        return;
+      }
+      $('tokenMsg').style.color = 'var(--muted)';
+      $('tokenMsg').textContent = 'Connecting to GitHub...';
+      try {
+        const res = await fetch('api.php?action=save_token', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token, username }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || 'Failed to save configuration');
+        $('tokenInput').value = '';
+        $('tokenModal').classList.remove('open');
+        loadDashboard(true);
+      } catch (err) {
+        $('tokenMsg').style.color = 'var(--rose)';
+        $('tokenMsg').textContent = err.message;
+      }
+    });
+
+    $('clearTokenBtn').addEventListener('click', async () => {
+      await fetch('api.php?action=save_token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: '', username: '' }),
+      });
+      $('tokenInput').value = '';
+      $('userInput').value = '';
+      $('tokenModal').classList.remove('open');
+      loadDashboard(true);
+    });
+
+    $('refreshBtn').addEventListener('click', () => loadDashboard(true));
+    $('searchInput').addEventListener('input', renderTable);
+    $('visFilter').addEventListener('change', renderTable);
+    $('sortSelect').addEventListener('change', (e) => { currentSort = e.target.value; renderTable(); });
+
+    document.querySelectorAll('th[data-sort]').forEach((th) => {
+      th.addEventListener('click', () => {
+        currentSort = th.dataset.sort;
+        if ([...$('sortSelect').options].some((o) => o.value === currentSort)) $('sortSelect').value = currentSort;
+        renderTable();
+      });
+    });
+
+    $('barMetricTabs').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-metric]');
+      if (!btn) return;
+      $('barMetricTabs').querySelectorAll('button').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      currentBarMetric = btn.dataset.metric;
+      renderTopChart();
+    });
+
+    $('historyMetricTabs').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-metric]');
+      if (!btn) return;
+      $('historyMetricTabs').querySelectorAll('button').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      currentHistoryMetric = btn.dataset.metric;
+      renderHistoryChart();
+    });
+
+    $('peopleTabs').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-tab]');
+      if (!btn) return;
+      $('peopleTabs').querySelectorAll('button').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      currentPeopleTab = btn.dataset.tab;
+      renderPeople();
+    });
+
+    $('actTabs').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-tab]');
+      if (!btn) return;
+      $('actTabs').querySelectorAll('button').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      currentActTab = btn.dataset.tab;
+      renderActivity();
+    });
+
+    function showNotice(html, isError = false) {
+      const box = $('noticeBox');
+      box.className = 'notice' + (isError ? ' error' : '');
+      box.innerHTML = html;
+      box.style.display = 'flex';
+    }
+    function hideNotice() { $('noticeBox').style.display = 'none'; }
+
+    async function loadDashboard(force = false) {
+      const btn = $('refreshBtn');
+      btn.disabled = true;
+      btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Syncing...';
+      try {
+        const res = await fetch('api.php?action=stats' + (force ? '&force=1' : ''));
+        const data = await res.json();
+
+        if (data && data.needs_setup) {
+          appData = null;
+          hideNotice();
+          $('onboardingBox').style.display = 'block';
+          $('dashboardMain').style.display = 'none';
+          $('ownerName').textContent = 'GitPulse';
+          $('metaLine').textContent = 'Connect your GitHub account to get started';
+          return;
+        }
+
+        $('onboardingBox').style.display = 'none';
+        $('dashboardMain').style.display = 'block';
+
+        if (!res.ok || !data.ok) {
+          showNotice(
+            `<div><strong>GitHub API Blocked / Rate Limited:</strong> ${esc(data.error || 'Request failed')}. Add your free local GitHub Token to unlock 5,000 req/hr, Traffic Views, Clones &amp; Private Repos.</div>
+             <button class="btn btn-primary" onclick="document.getElementById('tokenModal').classList.add('open')"><i class="fa-solid fa-key"></i> Add Token Now</button>`,
+            true
+          );
+          return;
+        }
+
+        appData = data;
+        if (!data.has_token) {
+          showNotice(
+            `<div><strong>Public Mode Active:</strong> Add a local GitHub Token (<code>repo</code> scope) to unlock <strong>14-day Views, Clones, Popular Paths, Referrers &amp; Private Repos</strong>.</div>
+             <button class="btn btn-primary" onclick="document.getElementById('tokenModal').classList.add('open')"><i class="fa-solid fa-key"></i> Unlock Full Analytics</button>`,
+            false
+          );
+          $('trendBadge').textContent = 'Requires PAT';
+        } else {
+          hideNotice();
+          $('trendBadge').textContent = `${data.timeline.length} days tracked`;
+        }
+
+        renderAll();
+      } catch (err) {
+        showNotice(`<div><strong>Error:</strong> ${esc(err.message)}</div>`, true);
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = '<i class="fa-solid fa-rotate"></i> Refresh Live';
+      }
+    }
+
+    function renderAll() {
+      const d = appData;
+      $('ownerName').textContent = `${d.profile.name} (@${d.profile.login})`;
+      if (d.profile.avatar_url) $('avatarImg').src = d.profile.avatar_url;
+      const rl = d.rate_limit && d.rate_limit.remaining !== null ? ` • API ${d.rate_limit.remaining}/${d.rate_limit.limit}` : '';
+      $('metaLine').textContent = `Updated ${timeAgo(d.fetched_at)}${d.from_cache ? ' (cached 5m)' : ' (live)'}${rl}`;
+
+      $('kStars').textContent = fmt(d.totals.stars);
+      $('kForks').textContent = `${fmt(d.totals.forks)} forks • ${fmt(d.totals.open_issues)} open issues`;
+      $('kDownloads').textContent = fmt(d.totals.downloads);
+      $('kViews').textContent = d.has_token ? fmt(d.totals.views_14d) : 'PAT';
+      $('kUniques').textContent = d.has_token ? `${fmt(d.totals.uniques_14d)} unique visitors` : 'Add token to unlock';
+      $('kClones').textContent = d.has_token ? fmt(d.totals.clones_14d) : 'PAT';
+      $('kUniqueCloners').textContent = d.has_token ? `${fmt(d.totals.unique_cloners_14d)} unique cloners` : 'Add token to unlock';
+      $('kRepos').textContent = fmt(d.totals.repos);
+      $('kRepoSplit').textContent = `${d.totals.public_repos} public • ${d.totals.private_repos} private`;
+      $('kFollowers').textContent = fmt(d.profile.followers);
+      $('kHistory').textContent = `${d.history_days} day${d.history_days === 1 ? '' : 's'} local history`;
+      $('diskBadge').textContent = `${fmtMb(d.totals.total_size_kb || 0)} total`;
+
+      if (!d.has_token && currentSort === 'views_14d') {
+        currentSort = 'stars';
+        $('sortSelect').value = 'stars';
+        currentBarMetric = 'stars';
+        $('barMetricTabs').querySelectorAll('button').forEach((b) => b.classList.toggle('active', b.dataset.metric === 'stars'));
+      }
+
+      renderLeaders();
+      renderReferrers();
+      renderPopularPaths();
+      renderStargazers();
+      renderPeople();
+      renderActivity();
+      renderTrendChart();
+      renderTopChart();
+      renderHistoryChart();
+      renderLangChart();
+      renderTable();
+    }
+
+    function renderLeaders() {
+      const repos = appData.repos;
+      if (!repos.length) { $('leaderGrid').innerHTML = '<div class="empty">No repositories found.</div>'; return; }
+      const topBy = (key) => [...repos].sort((a, b) => (b[key] || 0) - (a[key] || 0))[0];
+
+      const items = [
+        { label: 'Most Viewed', icon: 'fa-eye', color: 'var(--blue)', repo: topBy('views_14d'), val: (r) => `${fmt(r.views_14d)} views` },
+        { label: 'Most Downloaded', icon: 'fa-download', color: 'var(--green)', repo: topBy('downloads'), val: (r) => `${fmt(r.downloads)} downloads` },
+        { label: 'Most Starred', icon: 'fa-star', color: 'var(--amber)', repo: topBy('stars'), val: (r) => `${fmt(r.stars)} stars` },
+        { label: 'Most Cloned', icon: 'fa-code-branch', color: 'var(--cyan)', repo: topBy('clones_14d'), val: (r) => `${fmt(r.clones_14d)} clones` },
+      ];
+
+      $('leaderGrid').innerHTML = items.map((it) => `
+        <div class="leader" onclick="openRepoModal('${esc(it.repo.name)}')">
+          <div class="leader-kicker"><i class="fa-solid ${it.icon}" style="color:${it.color}"></i> ${it.label}</div>
+          <div class="leader-name">${esc(it.repo.name)}</div>
+          <div class="leader-num">${it.val(it.repo)}</div>
+        </div>
+      `).join('');
+    }
+
+    function renderReferrers() {
+      const refs = appData.referrers || [];
+      if (!refs.length) {
+        $('refList').innerHTML = `<div class="empty">${appData.has_token ? 'No external referrers in last 14d.' : 'Add GitHub Token to see referrers.'}</div>`;
+        return;
+      }
+      $('refList').innerHTML = refs.map((r) => `
+        <div class="list-row">
+          <div class="row-left">
+            <i class="fa-solid fa-link" style="color:var(--blue);font-size:12px;"></i>
+            <div class="row-main"><div class="row-title">${esc(r.referrer)}</div></div>
+          </div>
+          <div class="row-right"><strong>${fmt(r.count)}</strong> views<br>${fmt(r.uniques)} unique</div>
+        </div>
+      `).join('');
+    }
+
+    function renderPopularPaths() {
+      const paths = appData.popular_paths || [];
+      if (!paths.length) {
+        $('pathsList').innerHTML = `<div class="empty">${appData.has_token ? 'No path traffic in last 14d.' : 'Add GitHub Token to see popular pages.'}</div>`;
+        return;
+      }
+      $('pathsList').innerHTML = paths.map((p) => `
+        <a class="list-row" href="https://github.com${esc(p.path)}" target="_blank" rel="noopener">
+          <div class="row-left">
+            <i class="fa-regular fa-file-code" style="color:var(--cyan);font-size:13px;"></i>
+            <div class="row-main">
+              <div class="row-title">${esc(p.path.replace(/^\/[^/]+\//, ''))}</div>
+              <div class="row-sub">${esc(p.repo)}</div>
+            </div>
+          </div>
+          <div class="row-right"><strong>${fmt(p.count)}</strong><br>${fmt(p.uniques)} uniq</div>
+        </a>
+      `).join('');
+    }
+
+    function renderStargazers() {
+      const list = appData.stargazers || [];
+      $('starListBadge').textContent = list.length;
+      if (!list.length) {
+        $('stargazersList').innerHTML = '<div class="empty">No stargazers yet.</div>';
+        return;
+      }
+      $('stargazersList').innerHTML = list.map((s) => `
+        <a class="list-row" href="${esc(s.html_url)}" target="_blank" rel="noopener">
+          <div class="row-left">
+            <img class="mini-av" src="${esc(s.avatar)}" alt="${esc(s.login)}" loading="lazy">
+            <div class="row-main">
+              <div class="row-title">@${esc(s.login)}</div>
+              <div class="row-sub">starred <strong>${esc(s.repo)}</strong></div>
+            </div>
+          </div>
+          <div class="row-right">${timeAgo(s.starred_at)}</div>
+        </a>
+      `).join('');
+    }
+
+    function renderPeople() {
+      if (currentPeopleTab === 'followers') {
+        const fls = appData.followers_list || [];
+        const un = appData.unfollowed || [];
+        let html = '';
+        if (un.length) {
+          html += un.map((u) => `
+            <a class="list-row" href="https://github.com/${esc(u)}" target="_blank" rel="noopener">
+              <div class="row-left"><div class="row-main"><div class="row-title">@${esc(u)}</div></div></div>
+              <span class="badge warn">Unfollowed</span>
+            </a>
+          `).join('');
+        }
+        if (!fls.length && !un.length) {
+          $('peopleList').innerHTML = '<div class="empty">No followers recorded yet.</div>';
+          return;
+        }
+        html += fls.map((f) => `
+          <a class="list-row" href="${esc(f.html_url)}" target="_blank" rel="noopener">
+            <div class="row-left">
+              <img class="mini-av" src="${esc(f.avatar)}" alt="${esc(f.login)}" loading="lazy">
+              <div class="row-main"><div class="row-title">@${esc(f.login)}</div></div>
+            </div>
+            ${f.is_new ? '<span class="badge new">NEW</span>' : '<span class="badge">Follower</span>'}
+          </a>
+        `).join('');
+        $('peopleList').innerHTML = html;
+      } else {
+        const fks = appData.forks_list || [];
+        if (!fks.length) {
+          $('peopleList').innerHTML = '<div class="empty">No forks yet.</div>';
+          return;
+        }
+        $('peopleList').innerHTML = fks.map((fk) => `
+          <a class="list-row" href="${esc(fk.html_url)}" target="_blank" rel="noopener">
+            <div class="row-left">
+              <img class="mini-av" src="${esc(fk.avatar)}" alt="${esc(fk.owner)}" loading="lazy">
+              <div class="row-main">
+                <div class="row-title">@${esc(fk.owner)}</div>
+                <div class="row-sub">forked <strong>${esc(fk.repo)}</strong></div>
+              </div>
+            </div>
+            <div class="row-right">${timeAgo(fk.created_at)}</div>
+          </a>
+        `).join('');
+      }
+    }
+
+    function renderActivity() {
+      if (currentActTab === 'events') {
+        const evs = appData.events || [];
+        if (!evs.length) {
+          $('actList').innerHTML = '<div class="empty">No recent activity.</div>';
+          return;
+        }
+        $('actList').innerHTML = evs.map((ev) => `
+          <div class="list-row">
+            <div class="row-left">
+              <i class="fa-solid fa-code-commit" style="color:var(--purple);font-size:12px;"></i>
+              <div class="row-main">
+                <div class="row-title">${esc(ev.summary)}</div>
+                <div class="row-sub">${esc(ev.repo)}</div>
+              </div>
+            </div>
+            <div class="row-right">${timeAgo(ev.created_at)}</div>
+          </div>
+        `).join('');
+      } else {
+        const iss = appData.open_issues_list || [];
+        if (!iss.length) {
+          $('actList').innerHTML = '<div class="empty">Zero open issues or PRs!</div>';
+          return;
+        }
+        $('actList').innerHTML = iss.map((it) => `
+          <a class="list-row" href="${esc(it.html_url)}" target="_blank" rel="noopener">
+            <div class="row-left">
+              <span class="badge ${it.is_pr ? 'pub' : 'warn'}">${it.is_pr ? 'PR' : 'Issue'}</span>
+              <div class="row-main">
+                <div class="row-title">#${it.number} ${esc(it.title)}</div>
+                <div class="row-sub">${esc(it.repo)} • by @${esc(it.user)}</div>
+              </div>
+            </div>
+            <div class="row-right">${timeAgo(it.created_at)}</div>
+          </a>
+        `).join('');
+      }
+    }
+
+    function chartColors() {
+      const light = document.body.classList.contains('light');
+      return {
+        grid: light ? 'rgba(15,23,42,0.08)' : 'rgba(148,163,184,0.12)',
+        tick: light ? '#64748b' : '#94a3b8',
+      };
+    }
+
+    function renderTrendChart() {
+      const ctx = $('trendChart').getContext('2d');
+      if (trendChart) trendChart.destroy();
+      const tl = appData.timeline || [];
+      const c = chartColors();
+
+      trendChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: tl.map((t) => t.date.slice(5)),
+          datasets: [
+            { label: 'Views', data: tl.map((t) => t.views), borderColor: '#3b82f6', backgroundColor: 'rgba(59,130,246,0.16)', fill: true, tension: 0.35, pointRadius: 3 },
+            { label: 'Unique Visitors', data: tl.map((t) => t.unique_views), borderColor: '#22c55e', backgroundColor: 'transparent', tension: 0.35, borderDash: [5, 4], pointRadius: 2.5 },
+            { label: 'Clones', data: tl.map((t) => t.clones), borderColor: '#38bdf8', backgroundColor: 'transparent', tension: 0.35, pointRadius: 2.5 },
+          ],
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: { legend: { labels: { color: c.tick, boxWidth: 12 } } },
+          scales: {
+            x: { grid: { color: c.grid }, ticks: { color: c.tick } },
+            y: { beginAtZero: true, grid: { color: c.grid }, ticks: { color: c.tick, precision: 0 } },
+          },
+        },
+      });
+    }
+
+    function renderTopChart() {
+      const ctx = $('topChart').getContext('2d');
+      if (topChart) topChart.destroy();
+      const c = chartColors();
+      const top = [...appData.repos].sort((a, b) => (b[currentBarMetric] || 0) - (a[currentBarMetric] || 0)).slice(0, 7);
+      const colorMap = { views_14d: '#3b82f6', downloads: '#22c55e', stars: '#f59e0b', clones_14d: '#38bdf8' };
+
+      topChart = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: top.map((r) => r.name),
+          datasets: [{ label: currentBarMetric.replace('_14d', ' (14d)'), data: top.map((r) => r[currentBarMetric] || 0), backgroundColor: colorMap[currentBarMetric] || '#3b82f6', borderRadius: 6 }],
+        },
+        options: {
+          indexAxis: 'y', responsive: true, maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { beginAtZero: true, grid: { color: c.grid }, ticks: { color: c.tick, precision: 0 } },
+            y: { grid: { display: false }, ticks: { color: c.tick } },
+          },
+        },
+      });
+    }
+
+    function renderHistoryChart() {
+      const ctx = $('historyChart').getContext('2d');
+      if (historyChart) historyChart.destroy();
+      const hs = appData.history_series || [];
+      const c = chartColors();
+      const colorMap = { stars: '#f59e0b', downloads: '#22c55e', views_14d: '#3b82f6', followers: '#f43f5e' };
+      const col = colorMap[currentHistoryMetric] || '#3b82f6';
+
+      historyChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: hs.map((h) => h.date),
+          datasets: [{
+            label: currentHistoryMetric.replace('_14d', ' (14d)'),
+            data: hs.map((h) => Number(h[currentHistoryMetric] || 0)),
+            borderColor: col,
+            backgroundColor: col + '26',
+            fill: true,
+            tension: 0.3,
+            pointRadius: 4,
+          }],
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { grid: { color: c.grid }, ticks: { color: c.tick } },
+            y: { beginAtZero: true, grid: { color: c.grid }, ticks: { color: c.tick, precision: 0 } },
+          },
+        },
+      });
+    }
+
+    function renderLangChart() {
+      const ctx = $('langChart').getContext('2d');
+      if (langChart) langChart.destroy();
+      const langs = appData.languages || {};
+      const entries = Object.entries(langs).slice(0, 7);
+      const c = chartColors();
+      const palette = ['#3b82f6', '#f59e0b', '#22c55e', '#a855f7', '#38bdf8', '#f43f5e', '#14b8a6'];
+
+      langChart = new Chart(ctx, {
+        type: 'doughnut',
+        data: {
+          labels: entries.map(([k]) => k),
+          datasets: [{
+            data: entries.map(([, v]) => v),
+            backgroundColor: entries.map((_, i) => palette[i % palette.length]),
+            borderWidth: 0,
+          }],
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false, cutout: '64%',
+          plugins: { legend: { position: 'right', labels: { color: c.tick, boxWidth: 12, padding: 12 } } },
+        },
+      });
+    }
+
+    function renderTable() {
+      if (!appData) return;
+      const q = $('searchInput').value.trim().toLowerCase();
+      const vis = $('visFilter').value;
+
+      let list = appData.repos.filter((r) => {
+        if (vis === 'public' && r.private) return false;
+        if (vis === 'private' && !r.private) return false;
+        if (q && !r.name.toLowerCase().includes(q) && !r.language.toLowerCase().includes(q) && !r.description.toLowerCase().includes(q)) return false;
+        return true;
+      });
+
+      list.sort((a, b) => {
+        if (currentSort === 'name') return a.name.localeCompare(b.name);
+        if (currentSort === 'pushed_at') return new Date(b.pushed_at || 0) - new Date(a.pushed_at || 0);
+        return (b[currentSort] || 0) - (a[currentSort] || 0);
+      });
+
+      $('shownCount').textContent = list.length;
+
+      if (!list.length) {
+        $('repoTbody').innerHTML = '<tr><td colspan="8" class="empty">No matching repositories.</td></tr>';
+        return;
+      }
+
+      $('repoTbody').innerHTML = list.map((r) => `
+        <tr onclick="openRepoModal('${esc(r.name)}')">
+          <td>
+            <div class="repo-cell">
+              <div class="repo-title">
+                <span>${esc(r.name)}</span>
+                <span class="badge ${r.private ? 'priv' : 'pub'}">${r.private ? 'Private' : 'Public'}</span>
+                ${r.language && r.language !== 'Other' ? `<span class="badge">${esc(r.language)}</span>` : ''}
+              </div>
+              <div class="repo-desc">${esc(r.description || 'No description')}</div>
+            </div>
+          </td>
+          <td class="num"><i class="fa-solid fa-star" style="color:var(--amber);margin-right:4px;font-size:11px;"></i>${fmt(r.stars)}</td>
+          <td class="num">${fmt(r.downloads)}<span class="sub-num">${r.releases_count} rel</span></td>
+          <td class="num">${appData.has_token ? fmt(r.views_14d) : '—'}<span class="sub-num">${appData.has_token ? fmt(r.uniques_14d) + ' uniq' : 'PAT'}</span></td>
+          <td class="num">${appData.has_token ? fmt(r.clones_14d) : '—'}<span class="sub-num">${appData.has_token ? fmt(r.unique_cloners_14d) + ' uniq' : 'PAT'}</span></td>
+          <td class="num">${fmt(r.forks)}</td>
+          <td class="num" style="color:var(--muted);font-weight:500;">${fmtMb(r.size_kb)}</td>
+          <td class="num" style="color:var(--muted);font-weight:500;">${timeAgo(r.pushed_at)}</td>
+        </tr>
+      `).join('');
+    }
+
+    window.openRepoModal = function (name) {
+      if (!appData) return;
+      const r = appData.repos.find((x) => x.name === name);
+      if (!r) return;
+      $('dTitle').textContent = r.name;
+      $('dSub').textContent = `${r.private ? 'Private' : 'Public'} • ${r.language} • ${fmtMb(r.size_kb)} • Updated ${timeAgo(r.pushed_at)}`;
+      $('dLink').href = r.html_url;
+
+      $('dStats').innerHTML = `
+        <div class="detail-stat"><strong>${fmt(r.stars)}</strong><span>Stars</span></div>
+        <div class="detail-stat"><strong>${fmt(r.downloads)}</strong><span>Downloads</span></div>
+        <div class="detail-stat"><strong>${appData.has_token ? fmt(r.views_14d) : '—'}</strong><span>14d Views</span></div>
+        <div class="detail-stat"><strong>${appData.has_token ? fmt(r.clones_14d) : '—'}</strong><span>14d Clones</span></div>
+      `;
+
+      let html = '';
+      if (r.releases && r.releases.length) {
+        html += `<div class="sec-h">Release Assets &amp; Downloads</div><div class="scroll-list" style="max-height:170px;">`;
+        r.releases.forEach((rel) => {
+          if (rel.assets && rel.assets.length) {
+            rel.assets.forEach((a) => {
+              const mb = (a.size / (1024 * 1024)).toFixed(2);
+              html += `<div class="list-row"><div class="row-left"><div class="row-main"><div class="row-title">${esc(rel.tag)} &bull; ${esc(a.name)}</div><div class="row-sub">${mb} MB</div></div></div><div class="row-right" style="color:var(--green)"><strong>${fmt(a.downloads)}</strong> dl</div></div>`;
+            });
+          }
+        });
+        html += `</div>`;
+      }
+
+      if (r.popular_paths && r.popular_paths.length) {
+        html += `<div class="sec-h">Popular Pages / Files (14d)</div><div class="scroll-list" style="max-height:160px;">`;
+        r.popular_paths.forEach((p) => {
+          html += `<div class="list-row"><div class="row-left"><div class="row-main"><div class="row-title">${esc(p.path.replace(/^\/[^/]+\//, ''))}</div></div></div><div class="row-right"><strong>${fmt(p.count)}</strong> views (${fmt(p.uniques)} uniq)</div></div>`;
+        });
+        html += `</div>`;
+      }
+
+      if (r.referrers && r.referrers.length) {
+        html += `<div class="sec-h">Top Referrers (14d)</div><div class="scroll-list" style="max-height:150px;">`;
+        r.referrers.forEach((rf) => {
+          html += `<div class="list-row"><div class="row-left"><div class="row-main"><div class="row-title">${esc(rf.referrer)}</div></div></div><div class="row-right"><strong>${fmt(rf.count)}</strong> views (${fmt(rf.uniques)} uniq)</div></div>`;
+        });
+        html += `</div>`;
+      }
+
+      if (r.stargazers && r.stargazers.length) {
+        html += `<div class="sec-h">Stargazers (${r.stargazers.length})</div><div class="scroll-list" style="max-height:160px;">`;
+        r.stargazers.forEach((s) => {
+          html += `<a class="list-row" href="${esc(s.html_url)}" target="_blank" rel="noopener"><div class="row-left"><img class="mini-av" src="${esc(s.avatar)}" alt="${esc(s.login)}"><div class="row-main"><div class="row-title">@${esc(s.login)}</div></div></div><div class="row-right">${timeAgo(s.starred_at)}</div></a>`;
+        });
+        html += `</div>`;
+      }
+
+      if (!html) html = '<div class="empty">No extra release, traffic, or stargazer details for this repo yet.</div>';
+      $('dBody').innerHTML = html;
+      $('repoModal').classList.add('open');
+    };
+
+    loadDashboard(false);
+  </script>
+</body>
+</html>
