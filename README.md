@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="https://capsule-render.vercel.app/api?type=waving&color=0:2563EB,100:0F172A&height=150&section=header&text=GitPulse&fontSize=44&fontColor=ffffff&fontAlignY=38" width="100%" alt="GitPulse" />
+<img src="docs/banner.jpg" width="100%" alt="GitPulse — Private GitHub Analytics Dashboard" />
 
 <h3>Private, Self-Hosted Localhost GitHub Analytics Dashboard</h3>
 <p>
